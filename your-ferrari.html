@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ferrari Dashboard Simulation</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Custom Styles -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #111;
+            color: white;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Custom Clip Paths for Steering Wheel */
+        .clip-v {
+            clip-path: polygon(0 0, 100% 0, 65% 100%, 35% 100%);
+        }
+
+        /* Perspective utility */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        /* ========================================
+           ICONS (Inline SVGs to avoid dependencies)
+           ======================================== */
+        const Icon = ({ path, className, size = 24, fill = "none" }) => (
+            <svg 
+                xmlns="http://www.w3.org/2000/svg" 
+                width={size} 
+                height={size} 
+                viewBox="0 0 24 24" 
+                fill={fill} 
+                stroke="currentColor" 
+                strokeWidth="2" 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                className={className}
+            >
+                {path}
+            </svg>
+        );
+
+        const Icons = {
+            Music: (props) => <Icon {...props} path={<><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></>} />,
+            Map: (props) => <Icon {...props} path={<><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></>} />,
+            Wind: (props) => <Icon {...props} path={<><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></>} />,
+            Thermometer: (props) => <Icon {...props} path={<><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></>} />,
+            Navigation: (props) => <Icon {...props} fill="currentColor" path={<polygon points="3 11 22 2 13 21 11 13 3 11"/>} />,
+            Gauge: (props) => <Icon {...props} path={<><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></>} />,
+            ChevronLeft: (props) => <Icon {...props} path={<polyline points="15 18 9 12 15 6"/>} />,
+            ChevronRight: (props) => <Icon {...props} path={<polyline points="9 18 15 12 9 6"/>} />,
+            Settings: (props) => <Icon {...props} path={<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></>} />
+        };
+
+        /* ========================================
+           ADVANCED AUDIO ENGINE (Simulated V8/V12)
+           ======================================== */
+        const useEngineAudio = (rpm, isEngineOn) => {
+            const audioCtxRef = useRef(null);
+            const engineNodesRef = useRef([]);
+            const masterGainRef = useRef(null);
+            const filterNodeRef = useRef(null);
+            const noiseNodeRef = useRef(null);
+            const noiseGainRef = useRef(null);
+
+            const makeDistortionCurve = (amount) => {
+                const k = typeof amount === 'number' ? amount : 50;
+                const n_samples = 44100;
+                const curve = new Float32Array(n_samples);
+                const deg = Math.PI / 180;
+                for (let i = 0; i < n_samples; ++i) {
+                    const x = (i * 2) / n_samples - 1;
+                    curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
+                }
+                return curve;
+            };
+
+            useEffect(() => {
+                if (!audioCtxRef.current) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    audioCtxRef.current = new AudioContext();
+                    const ctx = audioCtxRef.current;
+
+                    const masterGain = ctx.createGain();
+                    masterGain.gain.value = 0.5;
+                    masterGain.connect(ctx.destination);
+                    masterGainRef.current = masterGain;
+
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = "lowpass";
+                    filter.Q.value = 1;
+                    filter.connect(masterGain);
+                    filterNodeRef.current = filter;
+
+                    const bufferSize = ctx.sampleRate * 2;
+                    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        data[i] = Math.random() * 2 - 1;
+                    }
+
+                    const noise = ctx.createBufferSource();
+                    noise.buffer = buffer;
+                    noise.loop = true;
+                    const noiseGain = ctx.createGain();
+                    noiseGain.gain.value = 0;
+                    noise.connect(noiseGain);
+                    noiseGain.connect(filter);
+                    noise.start();
+                    
+                    noiseNodeRef.current = noise;
+                    noiseGainRef.current = noiseGain;
+                }
+            }, []);
+
+            useEffect(() => {
+                const ctx = audioCtxRef.current;
+                if (!ctx) return;
+
+                if (isEngineOn) {
+                    if (ctx.state === 'suspended') ctx.resume();
+                    
+                    if (engineNodesRef.current.length === 0) {
+                        const ratios = [0.5, 1.0, 1.5, 2.0, 2.5, 4.0]; 
+                        const gains =  [0.6, 0.5, 0.3, 0.3, 0.2, 0.1];
+                        const types = ['sawtooth', 'sawtooth', 'square', 'sawtooth', 'triangle', 'sawtooth'];
+
+                        const distortion = ctx.createWaveShaper();
+                        distortion.curve = makeDistortionCurve(400);
+                        distortion.oversample = '4x';
+                        distortion.connect(filterNodeRef.current);
+
+                        const nodes = ratios.map((ratio, i) => {
+                            const osc = ctx.createOscillator();
+                            osc.type = types[i];
+                            const gain = ctx.createGain();
+                            gain.gain.value = gains[i];
+                            osc.connect(gain);
+                            gain.connect(distortion);
+                            osc.start();
+                            return { osc, gain, ratio };
+                        });
+
+                        engineNodesRef.current = nodes;
+
+                        masterGainRef.current.gain.setValueAtTime(0.1, ctx.currentTime);
+                        masterGainRef.current.gain.exponentialRampToValueAtTime(0.8, ctx.currentTime + 0.3);
+                        masterGainRef.current.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + 1.5);
+                    }
+                } else {
+                    if (engineNodesRef.current.length > 0) {
+                        masterGainRef.current.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+                        setTimeout(() => {
+                            engineNodesRef.current.forEach(n => n.osc.stop());
+                            engineNodesRef.current = [];
+                        }, 500);
+                    }
+                }
+            }, [isEngineOn]);
+
+            useEffect(() => {
+                if (!isEngineOn || engineNodesRef.current.length === 0) return;
+                const ctx = audioCtxRef.current;
+                const baseFreq = (rpm / 60) * 3.5; 
+                const jitter = Math.random() * (rpm / 2000); 
+
+                engineNodesRef.current.forEach(node => {
+                    node.osc.frequency.setTargetAtTime(baseFreq * node.ratio + jitter, ctx.currentTime, 0.05);
+                });
+
+                const minFilter = 200;
+                const maxFilter = 12000; 
+                const filterFreq = minFilter + (Math.pow(rpm / 9000, 2) * maxFilter); 
+                
+                filterNodeRef.current.frequency.setTargetAtTime(filterFreq, ctx.currentTime, 0.05);
+                filterNodeRef.current.Q.value = 2 + (rpm / 9000) * 5; 
+
+                if (noiseGainRef.current) {
+                    const noiseVol = (rpm / 9000) * 0.15;
+                    noiseGainRef.current.gain.setTargetAtTime(noiseVol, ctx.currentTime, 0.1);
+                }
+            }, [rpm, isEngineOn]);
+        };
+
+        /* ========================================
+           MAIN APP COMPONENT
+           ======================================== */
+        const App = () => {
+            const [engineOn, setEngineOn] = useState(false);
+            const [rpm, setRpm] = useState(0);
+            const [speed, setSpeed] = useState(0);
+            const [gear, setGear] = useState('N');
+            const [fuel, setFuel] = useState(85);
+            const [temp, setTemp] = useState(90);
+            const [steerAngle, setSteerAngle] = useState(0);
+            const [driveMode, setDriveMode] = useState('SPORT'); 
+            const [turnSignal, setTurnSignal] = useState(null); 
+            const [activeTab, setActiveTab] = useState('status'); 
+            const [isGasPressed, setIsGasPressed] = useState(false);
+
+            const requestRef = useRef();
+            const speedRef = useRef(0);
+            const gearRef = useRef('N');
+            
+            useEngineAudio(rpm, engineOn);
+
+            const IDLE_RPM = 900;
+            const MAX_RPM = 9000;
+            const MODES = ['WET', 'SPORT', 'RACE', 'CT OFF', 'ESC OFF'];
+            
+            const GEAR_RATIOS = {
+                '1': 160, '2': 105, '3': 82, '4': 64,
+                '5': 52,  '6': 42,  '7': 35, '8': 29
+            };
+
+            const animate = useCallback(() => {
+                if (engineOn) {
+                    const currentGear = gearRef.current;
+
+                    if (currentGear === 'N' || currentGear === 'P') {
+                        let targetRpm = IDLE_RPM;
+                        if (isGasPressed) targetRpm = MAX_RPM;
+                        const rpmDiff = targetRpm - rpm;
+                        let newRpm = rpm + rpmDiff * 0.1;
+                        if (newRpm > 8800) newRpm = 8700 + Math.random() * 200;
+                        setRpm(newRpm);
+                        speedRef.current *= 0.99;
+                        setSpeed(Math.floor(speedRef.current));
+                    } else {
+                        if (isGasPressed) {
+                            const gearNum = parseInt(currentGear) || 1;
+                            const torque = (2.0 / gearNum) + 0.15; 
+                            speedRef.current += torque;
+                        } else {
+                            speedRef.current *= 0.992; 
+                            speedRef.current -= 0.05; 
+                        }
+
+                        if (speedRef.current < 0) speedRef.current = 0;
+
+                        const ratio = GEAR_RATIOS[currentGear];
+                        let calculatedRpm = speedRef.current * ratio;
+                        if (calculatedRpm < IDLE_RPM) calculatedRpm = IDLE_RPM;
+
+                        const gearNum = parseInt(currentGear);
+                        if (calculatedRpm > 8800 && gearNum < 8) {
+                            const nextGear = (gearNum + 1).toString();
+                            setGear(nextGear);
+                            gearRef.current = nextGear;
+                        } else if (calculatedRpm < 4500 && gearNum > 1) {
+                            const lowerGearRatio = GEAR_RATIOS[(gearNum - 1).toString()];
+                            const predictedRpm = speedRef.current * lowerGearRatio;
+                            if (predictedRpm < 8500) {
+                                const nextGear = (gearNum - 1).toString();
+                                setGear(nextGear);
+                                gearRef.current = nextGear;
+                            }
+                        }
+
+                        if (calculatedRpm > 9000) calculatedRpm = 8900 + Math.random() * 200;
+                        setRpm(calculatedRpm);
+                        setSpeed(Math.floor(speedRef.current));
+                    }
+                } else {
+                    if (rpm > 0) setRpm(r => Math.max(0, r - 100));
+                    if (speedRef.current > 0) {
+                        speedRef.current *= 0.99;
+                        setSpeed(Math.floor(speedRef.current));
+                    }
+                }
+                requestRef.current = requestAnimationFrame(animate);
+            }, [engineOn, isGasPressed, rpm]);
+
+            useEffect(() => {
+                requestRef.current = requestAnimationFrame(animate);
+                return () => cancelAnimationFrame(requestRef.current);
+            }, [animate]);
+
+            useEffect(() => { gearRef.current = gear; }, [gear]);
+
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                    if (e.key === 'ArrowUp') setIsGasPressed(true);
+                    if (e.key === 'ArrowLeft') setSteerAngle(prev => Math.max(prev - 5, -90));
+                    if (e.key === 'ArrowRight') setSteerAngle(prev => Math.min(prev + 5, 90));
+                };
+                const handleKeyUp = (e) => {
+                    if (e.key === 'ArrowUp') setIsGasPressed(false);
+                };
+                window.addEventListener('keydown', handleKeyDown);
+                window.addEventListener('keyup', handleKeyUp);
+                return () => {
+                    window.removeEventListener('keydown', handleKeyDown);
+                    window.removeEventListener('keyup', handleKeyUp);
+                };
+            }, []);
+
+            const toggleEngineState = () => {
+                const newState = !engineOn;
+                setEngineOn(newState);
+                if (newState) {
+                    setGear('P');
+                    setTimeout(() => setGear('1'), 1500); 
+                } else {
+                    setGear('P');
+                }
+            };
+
+            const cycleMode = () => {
+                const currentIndex = MODES.indexOf(driveMode);
+                const nextIndex = (currentIndex + 1) % MODES.length;
+                setDriveMode(MODES[nextIndex]);
+            };
+
+            return (
+                <div className="w-full h-screen bg-neutral-900 overflow-hidden font-sans text-white select-none relative flex flex-col items-center justify-center">
+                    
+                    {/* Background Texture */}
+                    <div className="absolute inset-0 bg-[#1a1a1a] opacity-100 z-0">
+                        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'radial-gradient(#333 1px, transparent 1px)', backgroundSize: '4px 4px' }}></div>
+                    </div>
+
+                    {/* Dashboard Top Curve */}
+                    <div className="absolute top-0 w-full h-32 bg-gradient-to-b from-[#111] to-[#1c1c1c] shadow-2xl z-10 rounded-b-[50%] scale-x-110"></div>
+
+                    {/* MAIN DASHBOARD CONTAINER */}
+                    <div className="relative z-20 w-full max-w-7xl h-[600px] flex items-center justify-center perspective-1000">
+
+                        {/* LEFT SIDE: CLIMATE VENT */}
+                        <div className="absolute left-10 top-1/2 -translate-y-1/2 w-24 h-24 rounded-full bg-gradient-to-br from-neutral-700 to-neutral-900 border-4 border-neutral-600 shadow-inner flex items-center justify-center">
+                            <div className="w-full h-1 bg-neutral-800 rotate-45 absolute"></div>
+                            <div className="w-full h-1 bg-neutral-800 -rotate-45 absolute"></div>
+                            <div className="w-16 h-16 rounded-full border-2 border-neutral-800 bg-neutral-900 shadow-2xl"></div>
+                        </div>
+
+                        {/* INSTRUMENT CLUSTER */}
+                        <div className="relative w-[500px] h-[320px] bg-black rounded-3xl border-t-8 border-neutral-800 shadow-[0_0_50px_rgba(0,0,0,0.8)] flex items-center justify-center overflow-hidden mr-4">
+                            {/* Side Screen Left (Info) */}
+                            <div className="absolute left-4 top-1/2 -translate-y-1/2 w-32 h-48 flex flex-col justify-between py-4 text-xs font-mono text-blue-400">
+                                <div>
+                                    <div className="text-neutral-500 mb-1">TYRE PRESS</div>
+                                    <div className="flex justify-between"><span>FL</span><span>2.4</span></div>
+                                    <div className="flex justify-between"><span>FR</span><span>2.4</span></div>
+                                </div>
+                                <div>
+                                    <div className="text-neutral-500 mb-1">OIL TEMP</div>
+                                    <div className="text-lg text-white">{Math.floor(temp)}°C</div>
+                                </div>
+                                <div>
+                                    <div className="text-neutral-500 mb-1">FUEL</div>
+                                    <div className="w-full bg-neutral-800 h-2 rounded-full overflow-hidden">
+                                        <div className="h-full bg-blue-500" style={{width: `${fuel}%`}}></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Side Screen Right (Nav/Media) */}
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2 w-32 h-48 flex flex-col items-end justify-center text-right">
+                                <div className="text-xs text-neutral-400 mb-2">CURRENT TRACK</div>
+                                <div className="text-sm font-bold text-white truncate w-full">Dark Horse</div>
+                                <div className="text-xs text-red-500">Katy Perry</div>
+                                <div className="mt-8 text-xs text-neutral-400 mb-2">NEXT TURN</div>
+                                <Icons.Navigation className="w-8 h-8 text-blue-400 mb-1 ml-auto" />
+                                <div className="text-sm font-bold">200m</div>
+                            </div>
+
+                            {/* Central Tachometer Ring */}
+                            <div className="relative w-64 h-64 rounded-full bg-neutral-900 border-4 border-neutral-700 shadow-2xl flex items-center justify-center">
+                                {/* Yellow Face */}
+                                <div className="absolute inset-2 rounded-full bg-[#FFD700] shadow-inner opacity-90"></div>
+                                {/* Ticks */}
+                                {[...Array(10)].map((_, i) => (
+                                    <div key={i} className="absolute w-full h-full" style={{ transform: `rotate(${i * 28 - 126}deg)` }}>
+                                        <div className="absolute top-2 left-1/2 -translate-x-1/2 w-1 h-3 bg-black"></div>
+                                        <span className="absolute top-6 left-1/2 -translate-x-1/2 text-black font-bold text-xl" style={{ transform: `rotate(-${i * 28 - 126}deg)` }}>{i}</span>
+                                    </div>
+                                ))}
+                                {/* Redline Zone */}
+                                <div className="absolute inset-0 rounded-full border-[10px] border-transparent border-r-red-600 rotate-[45deg] opacity-80 pointer-events-none"></div>
+                                {/* Center Hub Display */}
+                                <div className="absolute w-32 h-32 bg-black rounded-full flex flex-col items-center justify-center z-10 border-4 border-neutral-800">
+                                    <span className="text-5xl font-bold font-mono tracking-tighter bg-clip-text text-transparent bg-gradient-to-b from-white to-neutral-400">{speed}</span>
+                                    <span className="text-xs text-neutral-500 font-bold mt-1">KM/H</span>
+                                    <div className="flex gap-2 mt-2">
+                                        <div className={`px-2 py-0.5 rounded ${gear === 'P' ? 'bg-red-600 text-white' : 'bg-neutral-800 text-neutral-500'}`}>P</div>
+                                        <div className={`px-2 py-0.5 rounded font-bold text-lg min-w-[30px] text-center ${gear !== 'P' && gear !== 'N' ? 'bg-green-600 text-white' : 'bg-neutral-800 text-neutral-500'}`}>{gear}</div>
+                                    </div>
+                                </div>
+                                {/* Needle */}
+                                <div 
+                                    className="absolute w-1 h-32 bg-red-600 origin-bottom rounded-full z-0 transition-transform duration-75 ease-out shadow-lg"
+                                    style={{ transform: `translateY(-50%) rotate(${(rpm / MAX_RPM) * 260 - 130}deg)`, bottom: '50%' }}
+                                >
+                                    <div className="absolute -top-1 -left-1 w-3 h-3 bg-red-600 rounded-full"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* STEERING WHEEL */}
+                        <div className="absolute left-1/4 transform -translate-x-1/4 z-50 transition-transform duration-150 ease-linear"
+                             style={{ transform: `translateX(-25%) rotate(${steerAngle}deg)` }}>
+                            <div className="w-[380px] h-[380px] rounded-full border-[24px] border-neutral-800 bg-transparent shadow-[0_10px_30px_rgba(0,0,0,0.5)] relative">
+                                <div className="absolute bottom-[-10px] left-1/2 -translate-x-1/2 w-48 h-12 bg-neutral-900 rotate-0" style={{clipPath: 'polygon(10% 100%, 90% 100%, 100% 0, 0 0)'}}></div>
+                                <div className="absolute top-[-24px] left-1/2 -translate-x-1/2 w-2 h-6 bg-red-600 z-10"></div>
+                                <div className="absolute top-[-15px] left-1/2 -translate-x-1/2 flex gap-1 z-20">
+                                    {[...Array(5)].map((_, i) => (
+                                        <div key={i} className={`w-3 h-3 rounded-full ${engineOn && rpm > (4000 + i * 1000) ? 'bg-red-500 shadow-[0_0_10px_red]' : 'bg-neutral-900'}`}></div>
+                                    ))}
+                                </div>
+                                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                    <div className="w-full h-16 bg-neutral-800 absolute"></div>
+                                    <div className="w-16 h-full bg-neutral-800 absolute clip-v"></div>
+                                    <div className="w-32 h-32 rounded-full bg-neutral-900 border-4 border-neutral-800 flex items-center justify-center shadow-2xl z-30 pointer-events-auto">
+                                        <div className="w-12 h-16 bg-yellow-400 rounded-md flex items-center justify-center overflow-hidden shadow-md">
+                                            <div className="text-black font-serif font-bold text-2xl scale-y-150">S</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="absolute left-2 top-1/2 -translate-y-1/2 w-32 h-20 flex flex-col items-start justify-center pl-4 pointer-events-auto">
+                                    <button onClick={toggleEngineState} className={`w-12 h-12 rounded-full border-4 border-neutral-700 flex items-center justify-center shadow-lg active:scale-95 transition-all ${engineOn ? 'bg-red-600 animate-pulse' : 'bg-red-800'}`}>
+                                        <div className="text-[10px] text-white font-bold text-center leading-tight">ENGINE<br/>START</div>
+                                    </button>
+                                </div>
+                                <button onClick={() => setTurnSignal(prev => prev === 'left' ? null : 'left')} className="absolute left-16 top-28 w-12 h-8 bg-neutral-800 rounded flex items-center justify-center active:bg-neutral-700 pointer-events-auto">
+                                    <Icons.ChevronLeft className={`${turnSignal === 'left' ? 'text-green-500 animate-pulse' : 'text-neutral-500'}`} />
+                                </button>
+                                <button onClick={() => setTurnSignal(prev => prev === 'right' ? null : 'right')} className="absolute right-16 top-28 w-12 h-8 bg-neutral-800 rounded flex items-center justify-center active:bg-neutral-700 pointer-events-auto">
+                                    <Icons.ChevronRight className={`${turnSignal === 'right' ? 'text-green-500 animate-pulse' : 'text-neutral-500'}`} />
+                                </button>
+                                <div className="absolute right-4 top-1/2 -translate-y-1/2 w-32 h-24 flex flex-col items-end justify-center pr-2 pointer-events-auto">
+                                    <div className="relative w-16 h-16 bg-neutral-900 rounded-full border-2 border-neutral-600 flex items-center justify-center cursor-pointer shadow-lg" onClick={cycleMode}>
+                                        <div className="absolute top-1 text-[8px] text-red-500 font-bold">ESC OFF</div>
+                                        <div className="absolute right-1 text-[8px] text-orange-500 font-bold">CT OFF</div>
+                                        <div className="absolute bottom-1 text-[8px] text-white font-bold">WET</div>
+                                        <div className="w-full h-2 bg-red-600 rounded-full absolute transition-transform duration-300 shadow-md" style={{ transform: `rotate(${MODES.indexOf(driveMode) * 45 - 90}deg)` }}>
+                                            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4 bg-red-700 rounded-full border border-red-400"></div>
+                                        </div>
+                                    </div>
+                                    <div className="mt-1 text-[10px] font-bold text-neutral-400 tracking-widest">{driveMode}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* CENTER CONSOLE */}
+                        <div className="ml-8 relative w-[400px] h-[240px] bg-black rounded-xl border border-neutral-700 shadow-[0_0_30px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col z-10">
+                            <div className="flex-1 bg-neutral-900 relative p-4">
+                                <div className="flex justify-between items-center text-xs text-neutral-400 mb-4 border-b border-neutral-800 pb-2">
+                                    <div className="flex items-center gap-2"><span className="text-red-500 font-bold">4G</span> <span>12:42</span></div>
+                                    <div className="flex items-center gap-2"><Icons.Thermometer size={14} /> <span>{Math.floor(temp)}°C</span><div className={`${engineOn ? 'text-green-500' : 'text-neutral-600'}`}>●</div></div>
+                                </div>
+                                {activeTab === 'status' && (
+                                    <div className="h-full animate-in fade-in duration-300">
+                                        <div className="flex items-center gap-4 mb-4">
+                                            <div className="text-4xl font-thin text-white font-mono">{speed}<span className="text-sm text-neutral-500 ml-1">km/h</span></div>
+                                            <div className="h-8 w-[1px] bg-neutral-700"></div>
+                                            <div className="text-4xl font-thin text-yellow-500 font-mono">{gear}</div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2 text-xs">
+                                            <div className="bg-neutral-800 p-2 rounded"><div className="text-neutral-500">TORQUE</div><div className="text-white font-bold text-lg">{Math.floor(rpm / 20)} Nm</div></div>
+                                            <div className="bg-neutral-800 p-2 rounded"><div className="text-neutral-500">POWER</div><div className="text-white font-bold text-lg">{Math.floor(rpm / 25)} kW</div></div>
+                                        </div>
+                                        <div className="mt-4">
+                                            <div className="flex justify-between text-xs text-neutral-500 mb-1"><span>TURBO</span><span>{engineOn ? (rpm / 8000 * 1.5).toFixed(1) : 0} bar</span></div>
+                                            <div className="w-full bg-neutral-800 h-1 rounded-full overflow-hidden"><div className="bg-red-500 h-full transition-all duration-100" style={{width: `${engineOn ? (rpm / 8000) * 100 : 0}%`}}></div></div>
+                                        </div>
+                                    </div>
+                                )}
+                                {activeTab === 'media' && (
+                                    <div className="h-full flex flex-col items-center justify-center animate-in fade-in duration-300">
+                                        <div className="w-20 h-20 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-lg shadow-lg mb-4 flex items-center justify-center"><Icons.Music className="text-white" size={32} /></div>
+                                        <h3 className="text-white font-bold">Midnight City</h3>
+                                        <p className="text-neutral-400 text-sm">M83</p>
+                                        <div className="w-full bg-neutral-800 h-1 rounded-full mt-6 overflow-hidden"><div className="bg-white h-full w-1/3"></div></div>
+                                    </div>
+                                )}
+                                {activeTab === 'climate' && (
+                                    <div className="h-full flex flex-col justify-between animate-in fade-in duration-300">
+                                        <div className="flex justify-between items-center">
+                                            <div className="text-center"><div className="text-xs text-blue-400">DRIVER</div><div className="text-4xl text-white font-thin">21°</div></div>
+                                            <Icons.Wind className="text-neutral-500 animate-pulse" />
+                                            <div className="text-center"><div className="text-xs text-blue-400">PASSENGER</div><div className="text-4xl text-white font-thin">22°</div></div>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 mt-4">
+                                            {['AC', 'AUTO', 'SYNC'].map(m => (<div key={m} className="bg-neutral-800 text-neutral-400 text-xs py-2 text-center rounded hover:bg-neutral-700 cursor-pointer">{m}</div>))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="h-16 bg-neutral-950 flex justify-around items-center px-4 border-t border-neutral-800">
+                                <button onClick={() => setActiveTab('status')} className={`p-2 rounded-full ${activeTab === 'status' ? 'text-red-500 bg-neutral-900' : 'text-neutral-500'}`}><Icons.Gauge size={20}/></button>
+                                <button onClick={() => setActiveTab('media')} className={`p-2 rounded-full ${activeTab === 'media' ? 'text-red-500 bg-neutral-900' : 'text-neutral-500'}`}><Icons.Music size={20}/></button>
+                                <button onClick={() => setActiveTab('nav')} className={`p-2 rounded-full ${activeTab === 'nav' ? 'text-red-500 bg-neutral-900' : 'text-neutral-500'}`}><Icons.Map size={20}/></button>
+                                <button onClick={() => setActiveTab('climate')} className={`p-2 rounded-full ${activeTab === 'climate' ? 'text-red-500 bg-neutral-900' : 'text-neutral-500'}`}><Icons.Wind size={20}/></button>
+                                <button className="p-2 text-neutral-500 hover:text-white"><Icons.Settings size={20}/></button>
+                            </div>
+                        </div>
+
+                        {/* PASSENGER DISPLAY */}
+                        <div className="hidden lg:block absolute right-[-200px] w-[300px] h-[150px] bg-neutral-800 rounded-l-3xl shadow-inner flex items-center justify-center border-b-2 border-neutral-700">
+                            <div className="bg-black px-4 py-1 rounded border border-neutral-600 shadow-lg">
+                                <span className="text-neutral-300 font-serif tracking-widest text-sm">ROMA</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* PEDALS */}
+                    <div className="absolute bottom-8 right-8 flex gap-4">
+                        <button className={`w-16 h-24 rounded-t-lg border-x-4 border-t-4 border-neutral-400 bg-gradient-to-b from-neutral-600 to-neutral-800 shadow-xl flex items-end justify-center pb-2 transition-transform ${isGasPressed ? 'scale-y-90 translate-y-2' : ''}`}
+                                onMouseDown={() => setIsGasPressed(true)} onMouseUp={() => setIsGasPressed(false)} onTouchStart={() => setIsGasPressed(true)} onTouchEnd={() => setIsGasPressed(false)}>
+                            <span className="text-xs font-bold text-neutral-300">GAS</span>
+                        </button>
+                    </div>
+
+                    {/* HELP */}
+                    <div className="absolute bottom-8 left-8 text-neutral-500 text-xs font-mono space-y-1 bg-black/50 p-4 rounded backdrop-blur-sm border border-neutral-800">
+                        <div className="text-white font-bold mb-2">CONTROLS</div>
+                        <div className="flex items-center gap-2"><div className="bg-neutral-800 px-1 rounded border border-neutral-700">CLK</div> Start Engine (Wheel)</div>
+                        <div className="flex items-center gap-2"><div className="bg-neutral-800 px-1 rounded border border-neutral-700">↑</div> Accelerate</div>
+                        <div className="flex items-center gap-2"><div className="bg-neutral-800 px-1 rounded border border-neutral-700">← →</div> Steer</div>
+                        <div className="flex items-center gap-2"><div className="bg-neutral-800 px-1 rounded border border-neutral-700">CLK</div> Manettino (Mode)</div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
